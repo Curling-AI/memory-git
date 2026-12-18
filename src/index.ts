@@ -426,6 +426,14 @@ function escapeUnquotedParens(cmd: string): string {
             else if (c === '"') quote = null;
         } else if (c === '\\' && i + 1 < cmd.length) {
             out += c + cmd[++i];
+        } else if (c === '$' && cmd[i + 1] === "'") {
+            out += "$'";
+            i++;
+            while (++i < cmd.length) {
+                out += cmd[i];
+                if (cmd[i] === '\\' && i + 1 < cmd.length) out += cmd[++i];
+                else if (cmd[i] === "'") break;
+            }
         } else if (c === "'" || c === '"') {
             quote = c;
             out += c;
