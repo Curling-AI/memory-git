@@ -5,15 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  brace-expansion: 5.0.12
-  esbuild: 0.28.1
-  fast-xml-parser: 5.12.1
-  minimatch: 11.0.10
-  postcss: 8.5.23
-  semver: 7.8.6
-  smol-toml: 1.9.0
-  source-map-js: 1.2.2
-  vite: 7.3.8
+  just-bash>minimatch: ^11.0.10
 
 importers:
 
@@ -576,7 +568,7 @@ packages:
     resolution: {integrity: sha512-fKShNpKZzupWZuY0z7egydvL0sqW4INEZBEExMBMAa6izlENEVHwoXgdaTCaBZ5fwlr4xf2o1wXC83n9RpO+NA==}
     peerDependencies:
       msw: ^2.4.9
-      vite: 7.3.8
+      vite: ^6.0.0 || ^7.0.0 || ^8.0.0
     peerDependenciesMeta:
       msw:
         optional: true
@@ -1246,7 +1238,7 @@ packages:
       '@vitest/ui': 4.1.12
       happy-dom: '*'
       jsdom: '*'
-      vite: 7.3.8
+      vite: ^6.0.0 || ^7.0.0 || ^8.0.0
     peerDependenciesMeta:
       '@edge-runtime/vm':
         optional: true
