@@ -2329,6 +2329,14 @@ describe('MemoryGit', () => {
             expect(out).toContain('fix: bug with spaces');
         });
 
+        it('should keep parens and escaped quotes inside ANSI-C quoted messages', async () => {
+            await memGit.writeFile('a.txt', '1');
+            await memGit.exec('add a.txt');
+            await memGit.exec("commit -m $'it\\'s (x)'");
+            const [entry] = await memGit.log({ depth: 1 });
+            expect(entry.message.trim()).toBe("it's (x)");
+        });
+
         it('should produce porcelain status', async () => {
             await memGit.writeFile('a.txt', '1');
             const out = await memGit.exec('status --porcelain');
