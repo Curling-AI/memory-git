@@ -208,9 +208,11 @@ describe('merge -X ours|theirs resolves tree-level conflicts (no abort)', () => 
         expect(await mg.readFile('x.txt')).toBe('x\n');
     });
 
-    it('criss-cross history (two merge bases): the strategy side wins every file in both', async () => {
+    it.each([
+        ['at the same distance', { r: [], p: ['r'], q: ['r'], b: ['p', 'q'], m: ['q', 'p'] }],
+        ['at different distances', { r: [], p: ['r'], q: ['r'], b: ['p', 'q'], q1: ['q'], m: ['q1', 'p'] }],
+    ])('criss-cross history (two merge bases, %s): the strategy side wins every file in both', async (_name, parents) => {
         const mg = await fresh('criss-cross');
-        const parents = { r: [], p: ['r'], q: ['r'], b: ['p', 'q'], m: ['q', 'p'] };
         await commitGraph(mg, parents, {
             m: { 'f.txt': 'theirs\n', 'new.txt': 'new\n' },
         }, { 'f.txt': 'base\n' });
