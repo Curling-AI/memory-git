@@ -1876,7 +1876,7 @@ export class MemoryGit {
 
         // Diverged (shared ancestor) or unrelated: build the merged tree via a
         // 3-way walk, resolving every conflict to the chosen side, then commit.
-        const mergeBases = await git.findMergeBase({ fs, dir, oids: [oursOid, theirsOid] });
+        const mergeBases = await this._findMergeBases(oursOid, theirsOid);
         const baseTree =
             mergeBases.length === 1
                 ? (await git.readCommit({ fs, dir, oid: mergeBases[0] })).commit.tree
@@ -1911,6 +1911,43 @@ export class MemoryGit {
         this._dirtyFiles.clear();
         this._clearMergeStateFiles();
         return { oid: commitOid };
+    }
+
+    /**
+     * Merge bases of two commits, as `git merge-base --all` finds them: the
+     * common ancestors that are not an ancestor of another common ancestor.
+     * isomorphic-git's `findMergeBase` answers by distance instead: when one
+     * side merged a branch forked before the base, it returns an older commit.
+     */
+    private async _findMergeBases(oursOid: string, theirsOid: string): Promise<string[]> {
+        const shallowPath = pathNode.posix.join(this.dir, '.git', 'shallow');
+        const shallows = new Set(
+            this.fs.existsSync(shallowPath) ? String(this.fs.readFileSync(shallowPath)).split('\n') : [],
+        );
+        const parents = new Map<string, string[]>();
+        // Shared so packs are indexed once for the whole walk.
+        const cache: Record<string, unknown> = {};
+
+        // A commit that can't be read throws: a walk cut short would answer an older base.
+        const reachableFrom = async (tip: string): Promise<Set<string>> => {
+            const reachable = new Set([tip]);
+            for (const oid of reachable) { // also visits what the loop adds
+                let parent = parents.get(oid);
+                if (!parent) {
+                    const { commit } = await git.readCommit({ fs: this.fs, dir: this.dir, oid, cache });
+                    parent = shallows.has(oid) ? [] : commit.parent;
+                    parents.set(oid, parent);
+                }
+                for (const p of parent) reachable.add(p);
+            }
+            return reachable;
+        };
+
+        const ours = await reachableFrom(oursOid);
+        const common = [...(await reachableFrom(theirsOid))].filter(oid => ours.has(oid));
+        // Ancestors of a common ancestor are common too, so a redundant one is the parent of another.
+        const redundant = new Set(common.flatMap(oid => parents.get(oid) ?? []));
+        return common.filter(oid => !redundant.has(oid));
     }
 
     /**

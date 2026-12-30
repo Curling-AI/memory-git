@@ -39,6 +39,35 @@ async function orphanRef(mg: MemoryGit, refName: string, files: Array<{ path: st
     return commitOid;
 }
 
+/**
+ * Commits a graph written parents first, each commit with its own files or `defaultFiles`.
+ * main ends checked out at `b` (ours); every commit gets a branch with its name.
+ */
+async function commitGraph(
+    mg: MemoryGit,
+    parents: Record<string, string[]>,
+    files: Record<string, Record<string, string>>,
+    defaultFiles: Record<string, string>,
+): Promise<Record<string, string>> {
+    const oids: Record<string, string> = {};
+    const person = { name: 'T', email: 't@t.com', timestamp: 0, timezoneOffset: 0 };
+    for (const [name, parent] of Object.entries(parents)) {
+        const contents = Object.entries(files[name] ?? defaultFiles);
+        oids[name] = await git.writeCommit({
+            fs: mg.fs, dir: mg.dir,
+            commit: {
+                tree: await buildTree(mg, contents.map(([path, content]) => ({ path, content }))),
+                parent: parent.map(p => oids[p] ?? p),
+                author: person, committer: person, message: `${name}\n`,
+            },
+        });
+        await git.writeRef({ fs: mg.fs, dir: mg.dir, ref: `refs/heads/${name}`, value: oids[name], force: true });
+    }
+    await git.writeRef({ fs: mg.fs, dir: mg.dir, ref: 'refs/heads/main', value: oids.b, force: true });
+    await git.checkout({ fs: mg.fs, dir: mg.dir, ref: 'main', force: true });
+    return oids;
+}
+
 async function fresh(name: string): Promise<MemoryGit> {
     const mg = new MemoryGit(name);
     await mg.init();
@@ -155,6 +184,54 @@ describe('merge -X ours|theirs resolves tree-level conflicts (no abort)', () => 
         expect(await mg.readFile('src/components/cadastros/EmployeeTable.tsx')).toBe('LOCAL\n'); // ours wins
         expect(await mg.readFile('src/components/cadastros/EmployeesTab.tsx')).toBe('REMOTE tab\n'); // remote-only kept
         expect(await mg.readFile('README.md')).toBe('# remote\n'); // remote-only kept
+    });
+
+    // `theirs` merges a branch forked before the merge base, as a late pull request does.
+    it.each([
+        ['one commit after the base', { r: [], a: ['r'], b: ['a'], c: ['a'], x: ['r'], m: ['c', 'x'] }],
+        ['two commits after the base', { r: [], a: ['r'], b: ['a'], c2: ['a'], c1: ['c2'], x: ['r'], m: ['c1', 'x'] }],
+    ])('keeps a theirs-only change when theirs merges an older branch, %s', async (_name, parents) => {
+        const mg = await fresh('older-branch');
+        const base = { 'theirs.txt': 'base\n', 'both.txt': 'base\n', 'ours.txt': 'base\n' };
+        await commitGraph(mg, parents, {
+            r: { 'theirs.txt': 'old\n', 'both.txt': 'old\n', 'ours.txt': 'old\n' },
+            x: { 'theirs.txt': 'old\n', 'both.txt': 'old\n', 'ours.txt': 'old\n', 'x.txt': 'x\n' },
+            b: { ...base, 'both.txt': 'ours\n', 'ours.txt': 'ours\n' },
+            m: { ...base, 'both.txt': 'theirs\n', 'theirs.txt': 'theirs\n', 'x.txt': 'x\n' },
+        }, base);
+
+        await mg.merge('m', { strategy: 'ours' });
+
+        expect(await mg.readFile('theirs.txt')).toBe('theirs\n');
+        expect(await mg.readFile('ours.txt')).toBe('ours\n');
+        expect(await mg.readFile('both.txt')).toBe('ours\n');
+        expect(await mg.readFile('x.txt')).toBe('x\n');
+    });
+
+    it('criss-cross history (two merge bases): the strategy side wins every file in both', async () => {
+        const mg = await fresh('criss-cross');
+        const parents = { r: [], p: ['r'], q: ['r'], b: ['p', 'q'], m: ['q', 'p'] };
+        await commitGraph(mg, parents, {
+            m: { 'f.txt': 'theirs\n', 'new.txt': 'new\n' },
+        }, { 'f.txt': 'base\n' });
+
+        await mg.merge('m', { strategy: 'ours' });
+
+        expect(await mg.readFile('f.txt')).toBe('base\n');
+        expect(await mg.readFile('new.txt')).toBe('new\n');
+    });
+
+    it('stops at a shallow boundary, whose parents were never fetched', async () => {
+        const mg = await fresh('shallow');
+        const missing = '1'.repeat(40);
+        const oids = await commitGraph(mg, { a: [missing], b: ['a'], m: ['a'] }, {
+            m: { 'f.txt': 'theirs\n' },
+        }, { 'f.txt': 'base\n' });
+        mg.fs.writeFileSync(`${mg.dir}/.git/shallow`, `${oids.a}\n`);
+
+        await mg.merge('m', { strategy: 'ours' });
+
+        expect(await mg.readFile('f.txt')).toBe('theirs\n');
     });
 
     it('already up to date when theirs is an ancestor of ours', async () => {
