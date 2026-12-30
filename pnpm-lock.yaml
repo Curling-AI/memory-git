@@ -18,8 +18,8 @@ importers:
         specifier: ^7.0.5
         version: 7.0.5
       isomorphic-git:
-        specifier: ^1.38.8
-        version: 1.38.8
+        specifier: ^1.41.7
+        version: 1.41.7
       memfs:
         specifier: ^4.57.8
         version: 4.57.8(tslib@2.8.1)
@@ -864,8 +864,8 @@ packages:
   isarray@2.0.5:
     resolution: {integrity: sha512-xHjhDr3cNBK0BzdUJSPXZntQUx/mwMS5Rw4A7lPJ90XGAO6ISP/ePDNuo0vhqOZU+UD5JoodwCAAoZQd3FeAKw==}
 
-  isomorphic-git@1.38.8:
-    resolution: {integrity: sha512-bASJmyYijFVKfR0t25G8kqdP9j19IiGB944E1L1yDDIt16aJBd2UjoyeD1/u3pFvxT8KAekE3pxHbDRekrxK7w==}
+  isomorphic-git@1.41.7:
+    resolution: {integrity: sha512-ZCyMNg0eLUmuhGXdVQFi56fM93kwIqqlUSVnWbgzf1oDYidrQbWfrf+hEvn2E8xyo191zRPQyDCIlwg6YJ6isQ==}
     engines: {node: '>=14.17'}
     hasBin: true
 
@@ -1977,7 +1977,7 @@ snapshots:
 
   isarray@2.0.5: {}
 
-  isomorphic-git@1.38.8:
+  isomorphic-git@1.41.7:
     dependencies:
       async-lock: 1.4.1
       clean-git-ref: 2.0.1

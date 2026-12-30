@@ -236,6 +236,27 @@ describe('merge -X ours|theirs resolves tree-level conflicts (no abort)', () => 
         expect(await mg.readFile('f.txt')).toBe('theirs\n');
     });
 
+    it.each([
+        ['a merge commit', { r: [], b: ['r'], m: ['r'], m2: ['m'] }],
+        ['a fast-forward', { r: [], b: ['r'], m: ['b'], m2: ['m'] }],
+    ])('leaves HEAD on the branch after %s, so the next commit and merge land there', async (_name, parents) => {
+        const mg = await fresh('head-on-branch');
+        await commitGraph(mg, parents, { m: { 'f.txt': 'theirs\n' }, m2: { 'f.txt': 'theirs 2\n' } }, { 'f.txt': 'base\n' });
+        const headFile = () => String(mg.fs.readFileSync(`${mg.dir}/.git/HEAD`));
+
+        await mg.merge('m', { strategy: 'ours' });
+        expect(headFile()).toBe('ref: refs/heads/main\n');
+        await mg.writeFile('ours.txt', 'ours\n');
+        await mg.exec('add .');
+        await mg.exec('commit -m after');
+        await mg.merge('m2', { strategy: 'ours' });
+
+        expect(headFile()).toBe('ref: refs/heads/main\n');
+        expect(await mg.resolveRef('refs/heads/main')).toBe(await mg.resolveRef('HEAD'));
+        expect(await mg.readFile('f.txt')).toBe('theirs 2\n');
+        expect(await mg.readFile('ours.txt')).toBe('ours\n');
+    });
+
     it('already up to date when theirs is an ancestor of ours', async () => {
         const mg = await fresh('uptodate');
         await mg.writeFile('a.txt', '1\n');

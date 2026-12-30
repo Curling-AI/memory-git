@@ -1779,7 +1779,7 @@ export class MemoryGit {
             // working tree (see its docs at merge.md). Force a checkout so
             // workdir + index match the new commit, matching git CLI.
             if (!result.alreadyMerged) {
-                await git.checkout({ fs: this.fs, dir: this.dir, ref: 'HEAD', force: true });
+                await this._checkoutHead();
             }
             this._dirtyFiles.clear();
             this._clearMergeStateFiles();
@@ -1815,7 +1815,7 @@ export class MemoryGit {
         try {
             // HEAD did not move on conflict, so a forced checkout to HEAD
             // restores workdir+index from the pre-merge snapshot.
-            await git.checkout({ fs: this.fs, dir: this.dir, ref: 'HEAD', force: true });
+            await this._checkoutHead();
             this._clearMergeStateFiles();
             this._dirtyFiles.clear();
             this._logOperation('abortMerge', {}, { success: true });
@@ -1864,7 +1864,7 @@ export class MemoryGit {
             });
             if (canFastForward) {
                 await this._updateHeadTo(theirsOid);
-                await git.checkout({ fs, dir, ref: 'HEAD', force: true });
+                await this._checkoutHead();
                 this._dirtyFiles.clear();
                 this._clearMergeStateFiles();
                 return { oid: theirsOid, fastForward: true };
@@ -1876,11 +1876,13 @@ export class MemoryGit {
 
         // Diverged (shared ancestor) or unrelated: build the merged tree via a
         // 3-way walk, resolving every conflict to the chosen side, then commit.
-        const mergeBases = await this._findMergeBases(oursOid, theirsOid);
+        const mergeBases = await git.findMergeBase({ fs, dir, oids: [oursOid, theirsOid] });
         const baseTree =
             mergeBases.length === 1
                 ? (await git.readCommit({ fs, dir, oid: mergeBases[0] })).commit.tree
                 : EMPTY_TREE_OID; // 0 = unrelated, >1 = criss-cross: empty base, strategy decides
+        // shortcut: with several bases a file only one side changed also goes to the strategy's side,
+        // merge the bases into one if criss-cross histories turn up.
         const ourTree = (await git.readCommit({ fs, dir, oid: oursOid })).commit.tree;
         const theirTree = (await git.readCommit({ fs, dir, oid: theirsOid })).commit.tree;
         const mergedTree = await this._mergeTreesWithStrategy(baseTree, ourTree, theirTree, strategy);
@@ -1907,47 +1909,10 @@ export class MemoryGit {
             },
         });
         await this._updateHeadTo(commitOid);
-        await git.checkout({ fs, dir, ref: 'HEAD', force: true });
+        await this._checkoutHead();
         this._dirtyFiles.clear();
         this._clearMergeStateFiles();
         return { oid: commitOid };
-    }
-
-    /**
-     * Merge bases of two commits, as `git merge-base --all` finds them: the
-     * common ancestors that are not an ancestor of another common ancestor.
-     * isomorphic-git's `findMergeBase` answers by distance instead: when one
-     * side merged a branch forked before the base, it returns an older commit.
-     */
-    private async _findMergeBases(oursOid: string, theirsOid: string): Promise<string[]> {
-        const shallowPath = pathNode.posix.join(this.dir, '.git', 'shallow');
-        const shallows = new Set(
-            this.fs.existsSync(shallowPath) ? String(this.fs.readFileSync(shallowPath)).split('\n') : [],
-        );
-        const parents = new Map<string, string[]>();
-        // Shared so packs are indexed once for the whole walk.
-        const cache: Record<string, unknown> = {};
-
-        // A commit that can't be read throws: a walk cut short would answer an older base.
-        const reachableFrom = async (tip: string): Promise<Set<string>> => {
-            const reachable = new Set([tip]);
-            for (const oid of reachable) { // also visits what the loop adds
-                let parent = parents.get(oid);
-                if (!parent) {
-                    const { commit } = await git.readCommit({ fs: this.fs, dir: this.dir, oid, cache });
-                    parent = shallows.has(oid) ? [] : commit.parent;
-                    parents.set(oid, parent);
-                }
-                for (const p of parent) reachable.add(p);
-            }
-            return reachable;
-        };
-
-        const ours = await reachableFrom(oursOid);
-        const common = [...(await reachableFrom(theirsOid))].filter(oid => ours.has(oid));
-        // Ancestors of a common ancestor are common too, so a redundant one is the parent of another.
-        const redundant = new Set(common.flatMap(oid => parents.get(oid) ?? []));
-        return common.filter(oid => !redundant.has(oid));
     }
 
     /**
@@ -2022,6 +1987,14 @@ export class MemoryGit {
         if (!treeOid || treeOid === EMPTY_TREE_OID) return [];
         const { tree } = await git.readTree({ fs: this.fs, dir: this.dir, oid: treeOid });
         return tree;
+    }
+
+    /**
+     * Refreshes workdir + index from HEAD. Without `noUpdateHead`, isomorphic-git
+     * writes the commit id into HEAD: later commits then miss the branch.
+     */
+    private async _checkoutHead(): Promise<void> {
+        await git.checkout({ fs: this.fs, dir: this.dir, ref: 'HEAD', force: true, noUpdateHead: true });
     }
 
     /** Points the current branch (or detached HEAD) at `oid`. */
