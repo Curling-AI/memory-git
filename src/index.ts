@@ -1779,7 +1779,7 @@ export class MemoryGit {
             // working tree (see its docs at merge.md). Force a checkout so
             // workdir + index match the new commit, matching git CLI.
             if (!result.alreadyMerged) {
-                await git.checkout({ fs: this.fs, dir: this.dir, ref: 'HEAD', force: true });
+                await this._checkoutHead();
             }
             this._dirtyFiles.clear();
             this._clearMergeStateFiles();
@@ -1815,7 +1815,7 @@ export class MemoryGit {
         try {
             // HEAD did not move on conflict, so a forced checkout to HEAD
             // restores workdir+index from the pre-merge snapshot.
-            await git.checkout({ fs: this.fs, dir: this.dir, ref: 'HEAD', force: true });
+            await this._checkoutHead();
             this._clearMergeStateFiles();
             this._dirtyFiles.clear();
             this._logOperation('abortMerge', {}, { success: true });
@@ -1864,7 +1864,7 @@ export class MemoryGit {
             });
             if (canFastForward) {
                 await this._updateHeadTo(theirsOid);
-                await git.checkout({ fs, dir, ref: 'HEAD', force: true });
+                await this._checkoutHead();
                 this._dirtyFiles.clear();
                 this._clearMergeStateFiles();
                 return { oid: theirsOid, fastForward: true };
@@ -1881,6 +1881,8 @@ export class MemoryGit {
             mergeBases.length === 1
                 ? (await git.readCommit({ fs, dir, oid: mergeBases[0] })).commit.tree
                 : EMPTY_TREE_OID; // 0 = unrelated, >1 = criss-cross: empty base, strategy decides
+        // shortcut: with several bases a file only one side changed also goes to the strategy's side,
+        // merge the bases into one if criss-cross histories turn up.
         const ourTree = (await git.readCommit({ fs, dir, oid: oursOid })).commit.tree;
         const theirTree = (await git.readCommit({ fs, dir, oid: theirsOid })).commit.tree;
         const mergedTree = await this._mergeTreesWithStrategy(baseTree, ourTree, theirTree, strategy);
@@ -1907,7 +1909,7 @@ export class MemoryGit {
             },
         });
         await this._updateHeadTo(commitOid);
-        await git.checkout({ fs, dir, ref: 'HEAD', force: true });
+        await this._checkoutHead();
         this._dirtyFiles.clear();
         this._clearMergeStateFiles();
         return { oid: commitOid };
@@ -1985,6 +1987,14 @@ export class MemoryGit {
         if (!treeOid || treeOid === EMPTY_TREE_OID) return [];
         const { tree } = await git.readTree({ fs: this.fs, dir: this.dir, oid: treeOid });
         return tree;
+    }
+
+    /**
+     * Refreshes workdir + index from HEAD. Without `noUpdateHead`, isomorphic-git
+     * writes the commit id into HEAD: later commits then miss the branch.
+     */
+    private async _checkoutHead(): Promise<void> {
+        await git.checkout({ fs: this.fs, dir: this.dir, ref: 'HEAD', force: true, noUpdateHead: true });
     }
 
     /** Points the current branch (or detached HEAD) at `oid`. */

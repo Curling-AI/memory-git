@@ -70,7 +70,7 @@
   "dependencies": {
     "diff": "^9.0.0",
     "ignore": "^7.0.5",
-    "isomorphic-git": "^1.38.8",
+    "isomorphic-git": "^1.41.7",
     "memfs": "^4.57.8",
     "mri": "^1.2.0",
     "shell-quote": "^1.11.0"

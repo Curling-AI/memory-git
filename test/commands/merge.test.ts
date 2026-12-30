@@ -74,6 +74,7 @@ describe('mg.abortMerge', () => {
         // After abort, working tree is restored to pre-merge state
         expect(await mg.readFile('shared.txt')).toBe(preMergeContent);
         expect(await mg.resolveRef('HEAD')).toBe(preMergeHead);
+        expect(String(mg.fs.readFileSync(`${mg.dir}/.git/HEAD`))).toBe('ref: refs/heads/main\n');
 
         // And a second abort fails because state files are gone
         await expect(mg.abortMerge()).rejects.toThrow(/no merge to abort/i);
@@ -97,6 +98,7 @@ describe('mg.abortMerge', () => {
 
         await mg.exec('checkout main');
         await mg.merge('feature'); // clean fast-forward merge
+        expect(String(mg.fs.readFileSync(`${mg.dir}/.git/HEAD`))).toBe('ref: refs/heads/main\n');
 
         // ORIG_HEAD should point to where main was before the merge
         const origHead = await mg.resolveRef('ORIG_HEAD');
